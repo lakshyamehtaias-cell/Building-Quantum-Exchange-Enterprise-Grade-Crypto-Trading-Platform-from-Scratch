@@ -42,6 +42,9 @@ def main():
     server_parser.add_argument("--port", type=int, default=5200, help="Port to run the server on")
     server_parser.add_argument("--debug", action="store_true", help="Start server in debug mode")
 
+    # 6. Desktop Command (Full BI Desktop App Launcher)
+    subparsers.add_parser("desktop", help="Launch the complete Afterday Analytics Business Analyst Desktop Suite")
+
     args = parser.parse_args()
 
     if not args.command:
@@ -179,6 +182,11 @@ def main():
         print(f"Starting Afterday Viewer Flask Server on port {args.port}...")
         from afterday_analytics.server import app
         app.run(port=args.port, debug=args.debug)
+
+    elif args.command == "desktop":
+        print("Launching Afterday Analytics Business Analyst Desktop Suite...")
+        from afterday_analytics.desktop import main as run_desktop
+        run_desktop()
 
 if __name__ == "__main__":
     main()
