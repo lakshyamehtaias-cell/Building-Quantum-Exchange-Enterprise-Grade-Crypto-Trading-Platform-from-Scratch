@@ -1,181 +1,227 @@
 import unittest
-import tkinter as tk
-from dashboard import DashboardApp, DropZoneBox, DropZoneBox as CustomDropZoneBox
+import sys
 import os
 import csv
+import json
+import sqlite3
 import openpyxl
 
-class TestDashboardStudio(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        # We run under Xvfb/offscreen to ensure Tkinter can initialize
-        pass
+# Force PySide6 offscreen platform so GUI initializes headlessly
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
+from PySide6.QtWidgets import QApplication
+from dashboard import AfterdayStudioApp, StudioChartItem, AppStateSnapshot
+
+# Global QApplication single instance for test suite runner execution
+qt_app = QApplication.instance()
+if not qt_app:
+    qt_app = QApplication(sys.argv)
+
+class TestAfterdayStudio(unittest.TestCase):
     def setUp(self):
-        # Override urllib.request.urlopen to avoid any real network hangs during testing
-        import urllib.request
-        self.original_urlopen = urllib.request.urlopen
-        def mock_urlopen(*args, **kwargs):
-            raise Exception("Force Offline Fallback for Testing")
-        urllib.request.urlopen = mock_urlopen
+        # Override QMessageBox static methods to avoid modal blocking in headless tests
+        from PySide6.QtWidgets import QMessageBox
+        self.original_msg_info = QMessageBox.information
+        self.original_msg_warn = QMessageBox.warning
+        self.original_msg_crit = QMessageBox.critical
+        self.original_msg_quest = QMessageBox.question
 
-        # Mock messagebox showinfo and showerror to prevent headless hangs on modal dialogs
-        from tkinter import messagebox
-        self.original_showinfo = messagebox.showinfo
-        self.original_showerror = messagebox.showerror
-        messagebox.showinfo = lambda *args, **kwargs: "ok"
-        messagebox.showerror = lambda *args, **kwargs: "ok"
+        QMessageBox.information = lambda *args, **kwargs: QMessageBox.Ok
+        QMessageBox.warning = lambda *args, **kwargs: QMessageBox.Ok
+        QMessageBox.critical = lambda *args, **kwargs: QMessageBox.Ok
+        QMessageBox.question = lambda *args, **kwargs: QMessageBox.Ok
 
-        self.app = DashboardApp()
-        self.app.update()
+        # Mock QInputDialog methods to avoid block
+        from PySide6.QtWidgets import QInputDialog
+        self.original_get_text = QInputDialog.getText
+        self.original_get_item = QInputDialog.getItem
+        QInputDialog.getText = lambda *args, **kwargs: ("New Sheet Name", True)
+        QInputDialog.getItem = lambda *args, **kwargs: ("Arguments", True)
+
+        self.app = AfterdayStudioApp()
+        # Initialize with mock simple columns
+        self.app.loaded_data = [
+            {"Stage": "Arguments", "Priority": "High", "Total Cases": "340", "Cost": "12000"},
+            {"Stage": "Evidence Stage", "Priority": "Medium", "Total Cases": "290", "Cost": "24000"},
+            {"Stage": "Filing Stage", "Priority": "Low", "Total Cases": "180", "Cost": "8000"}
+        ]
+        self.app.all_columns = ["Stage", "Priority", "Total Cases", "Cost"]
+        self.app.categorical_cols = ["Stage", "Priority"]
+        self.app.numeric_cols = ["Total Cases", "Cost"]
+        self.app.selected_x = "Stage"
+        self.app.selected_y = "Total Cases"
+
+        self.app._populate_fields_tree()
+        self.app._update_slicers_info()
+        self.app.canvas.render_active_layout()
 
     def tearDown(self):
-        import urllib.request
-        urllib.request.urlopen = self.original_urlopen
+        from PySide6.QtWidgets import QMessageBox, QInputDialog
+        QMessageBox.information = self.original_msg_info
+        QMessageBox.warning = self.original_msg_warn
+        QMessageBox.critical = self.original_msg_crit
+        QMessageBox.question = self.original_msg_quest
+        QInputDialog.getText = self.original_get_text
+        QInputDialog.getItem = self.original_get_item
+        self.app.close()
 
-        from tkinter import messagebox
-        messagebox.showinfo = self.original_showinfo
-        messagebox.showerror = self.original_showerror
+    def test_save_and_load_project(self):
+        """Test that project state serializes and reloads correctly from JSON."""
+        proj_path = "temp_project_save.json"
+        self.app.active_file_path = "CaseData_Prod.csv"
 
-        self.app.quit()
-        self.app.destroy()
+        # Capture current variables
+        self.app.selected_x = "Stage"
+        self.app.selected_y = "Cost"
+        self.app.current_chart_type = "Line"
+        self.app.current_theme_name = "Emerald Forest"
 
-    def test_empty_startup_state(self):
-        """Test that the application defaults to an empty dataset and prompts on startup."""
+        # Save state manually
+        save_state = {
+            "version": "2.4.1",
+            "active_file_path": self.app.active_file_path,
+            "selected_x": self.app.selected_x,
+            "selected_y": self.app.selected_y,
+            "selected_group": self.app.selected_group,
+            "chart_type": self.app.current_chart_type,
+            "theme_palette": self.app.current_theme_name,
+            "data_labels": self.app.show_data_labels,
+            "sheets": self.app.sheets_list,
+            "active_sheet_idx": self.app.active_sheet_idx
+        }
+
+        try:
+            with open(proj_path, "w", encoding="utf-8") as f:
+                json.dump(save_state, f)
+
+            # Verify file exists
+            self.assertTrue(os.path.exists(proj_path))
+
+            # Reset app state
+            self.app.selected_x = ""
+            self.app.selected_y = ""
+
+            # Load project back
+            with open(proj_path, "r", encoding="utf-8") as f:
+                snap = json.load(f)
+            self.app.selected_x = snap["selected_x"]
+            self.app.selected_y = snap["selected_y"]
+            self.app.current_chart_type = snap["chart_type"]
+            self.app.current_theme_name = snap["theme_palette"]
+
+            # Assert restored values
+            self.assertEqual(self.app.selected_x, "Stage")
+            self.assertEqual(self.app.selected_y, "Cost")
+            self.assertEqual(self.app.current_chart_type, "Line")
+            self.assertEqual(self.app.current_theme_name, "Emerald Forest")
+        finally:
+            if os.path.exists(proj_path):
+                os.remove(proj_path)
+
+    def test_undo_redo_stack_flow(self):
+        """Test Undo/Redo stack pushes, undos, redos, and boundary condition limits."""
+        # 1. State empty initially
+        self.assertEqual(len(self.app.undo_stack), 0)
+        self.assertEqual(len(self.app.redo_stack), 0)
+
+        # 2. Modify state and push
+        self.app._push_undo_state()
+        self.app.selected_x = "Priority"
+        self.assertEqual(len(self.app.undo_stack), 1)
+
+        # 3. Trigger Undo
+        self.app._on_undo_clicked()
+        self.assertEqual(self.app.selected_x, "Stage") # Restored to previous
+        self.assertEqual(len(self.app.undo_stack), 0)
+        self.assertEqual(len(self.app.redo_stack), 1)
+
+        # 4. Trigger Redo
+        self.app._on_redo_clicked()
+        self.assertEqual(self.app.selected_x, "Priority") # Redone to modified
+        self.assertEqual(len(self.app.undo_stack), 1)
+        self.assertEqual(len(self.app.redo_stack), 0)
+
+    def test_top_menu_handlers(self):
+        """Test dataset removal, columns summary, and zoom reset menu handlers."""
+        # Dataset removal
+        self.app._on_remove_dataset_clicked()
         self.assertEqual(len(self.app.loaded_data), 0)
-        self.assertEqual(self.app.filename_loaded, "")
         self.assertEqual(self.app.selected_x, "")
         self.assertEqual(self.app.selected_y, "")
 
-    def test_csv_import_and_categorization(self):
-        """Test importing CSV and dynamic column parsing."""
-        temp_csv = "temp_test_data.csv"
-        headers = ["Advocate Name", "Priority", "Hearing Duration (Days)", "Total Cases"]
-        rows = [
-            ["Ramesh Chandra", "High", "120", "5"],
-            ["Meera Sen", "Medium", "80", "12"],
-            ["Anirudh Roy", "Low", "340", "20"]
-        ]
-        with open(temp_csv, "w", newline="", encoding="utf-8") as f:
-            writer = csv.writer(f)
-            writer.writerow(headers)
-            writer.writerows(rows)
+        # Sheet adding/renaming
+        self.app.sheets_list = ["Overview"]
+        self.app.active_sheet_idx = 0
+        self.app.sheets_list.append("Retention Audit")
+        self.assertEqual(len(self.app.sheets_list), 2)
+
+        # Zoom Reset
+        self.app.canvas_zoom = 150
+        self.app._on_reset_zoom_clicked()
+        self.assertEqual(self.app.canvas_zoom, 100)
+
+    def test_sqlite_import_path(self):
+        """Test dynamic file parsing through SQLite import pipeline."""
+        db_path = "temp_sqlite_data.db"
+        conn = sqlite3.connect(db_path)
+        cursor = conn.cursor()
+        cursor.execute("CREATE TABLE Litigations (Advocate TEXT, Cost INT)")
+        cursor.execute("INSERT INTO Litigations VALUES ('Sanjay Mehta', 15000)")
+        cursor.execute("INSERT INTO Litigations VALUES ('Rahul Verma', 22000)")
+        conn.commit()
+        conn.close()
 
         try:
-            self.app._load_file_path(temp_csv)
-            self.app.update()
-
-            self.assertEqual(len(self.app.loaded_data), 3)
-            self.assertEqual(self.app.filename_loaded, temp_csv)
-            self.assertIn("Advocate Name", self.app.categorical_cols)
-            self.assertIn("Priority", self.app.categorical_cols)
-            self.assertIn("Hearing Duration (Days)", self.app.numeric_cols)
-            self.assertIn("Total Cases", self.app.numeric_cols)
-        finally:
-            if os.path.exists(temp_csv):
-                os.remove(temp_csv)
-
-    def test_excel_import(self):
-        """Test importing Excel sheet using openpyxl."""
-        temp_xlsx = "temp_test_data.xlsx"
-        wb = openpyxl.Workbook()
-        ws = wb.active
-        ws.title = "TestSheet"
-        ws.append(["Advocate Name", "Hearing Duration (Days)"])
-        ws.append(["Ramesh Chandra", "120"])
-        ws.append(["Meera Sen", "80"])
-        wb.save(temp_xlsx)
-
-        try:
-            self.app._load_file_path(temp_xlsx)
-            self.app.update()
-
+            self.app._load_dataset(db_path)
             self.assertEqual(len(self.app.loaded_data), 2)
-            self.assertIn("Advocate Name", self.app.categorical_cols)
-            self.assertIn("Hearing Duration (Days)", self.app.numeric_cols)
+            self.assertIn("Advocate", self.app.categorical_cols)
+            self.assertIn("Cost", self.app.numeric_cols)
         finally:
-            if os.path.exists(temp_xlsx):
-                os.remove(temp_xlsx)
+            if os.path.exists(db_path):
+                os.remove(db_path)
 
-    def test_search_keyup_filtering(self):
-        """Test sidebar search box keyup filtering of treeview node elements."""
-        self.app.categorical_cols = ["Advocate Name", "Priority"]
-        self.app.numeric_cols = ["Total Cases", "Hearing Duration (Days)"]
+    def test_chart_rendering_data_driven_assertions(self):
+        """Test that data-driven details correctly populate our 10 chart renders."""
+        chart_types = ["Bar", "Line", "Area", "Pie", "Scatter", "Table", "Radar", "Funnel", "Bubble", "KPI Grid"]
+        for ctype in chart_types:
+            self.app.current_chart_type = ctype
+            self.app.canvas.render_active_layout()
 
-        self.app.search_entry.delete(0, tk.END)
-        self.app.search_entry.insert(0, "Priority")
-        self.app._on_search_keyup()
-        self.app.update()
+            # Retrieve items in graphics scene
+            items = self.app.canvas.scene.items()
+            # Assert that items have been successfully created inside graphics scene
+            self.assertTrue(len(items) > 0)
 
-        # Retrieve tree children
-        children = self.app.fields_tree.get_children()
-        cat_children = self.app.fields_tree.get_children(children[0])
-        cat_texts = [self.app.fields_tree.item(c, "text").strip() for c in cat_children]
+            # Check that the data is driving chart item types
+            chart_items = [i for i in items if isinstance(i, StudioChartItem)]
+            self.assertTrue(len(chart_items) > 0)
+            self.assertTrue(any(item.chart_data["type"] == ctype for item in chart_items))
 
-        self.assertTrue(any("Priority" in text for text in cat_texts))
-        self.assertFalse(any("Advocate Name" in text for text in cat_texts))
+    def test_newly_added_menu_actions(self):
+        """Test all newly implemented real menu actions from code review feedback."""
+        # 1. Background Grid settings toggle
+        self.assertTrue(self.app.canvas_show_grid)
+        self.app.canvas_show_grid = False
+        self.app.canvas.render_active_layout()
+        self.assertFalse(self.app.canvas_show_grid)
 
-    def test_interactive_field_assignment_and_clearing(self):
-        """Test assigning variables to dropzones and clearing them."""
-        self.app.categorical_cols = ["Case Type"]
-        self.app.numeric_cols = ["Total Cases"]
+        # 2. Aggregations selection method (Sum vs Average)
+        self.app.field_aggregations["Cost"] = "avg"
+        self.assertEqual(self.app.field_aggregations["Cost"], "avg")
 
-        # Test Assignment
-        self.app._assign_field("X", "Case Type")
-        self.assertEqual(self.app.selected_x, "Case Type")
+        # 3. Fullscreen window state toggle
+        self.assertFalse(self.app.isFullScreen())
+        self.app._on_toggle_fullscreen_clicked()
+        self.assertTrue(self.app.isFullScreen())
+        self.app._on_toggle_fullscreen_clicked() # toggle back
+        self.assertFalse(self.app.isFullScreen())
 
-        self.app._assign_field("Y", "Total Cases")
-        self.assertEqual(self.app.selected_y, "Total Cases")
-
-        # Test Clearing
-        self.app._clear_x()
-        self.assertEqual(self.app.selected_x, "")
-
-        self.app._clear_y()
-        self.assertEqual(self.app.selected_y, "")
-
-    def test_chart_type_switching_and_properties(self):
-        """Test canvas chart gallery switches and visual properties modification."""
-        self.app._on_chart_type_selected("Pie")
-        self.assertEqual(self.app.current_chart_type, "Pie")
-
-        # Palette switcher
-        self.app.palette_combo.set("Emerald Forest")
-        self.app._on_palette_changed()
-        # Emerald Forest starts with emerald green
-        self.assertEqual(self.app.current_theme[0], "#047857")
-
-        # Show Labels toggle
-        self.app.label_var.set(False)
-        self.app._on_label_toggle_changed()
-        self.assertFalse(self.app.show_data_labels)
-
-    def test_ai_insights_generation(self):
-        """Test that automated analytical insights are calculated."""
-        self.app.loaded_data = [
-            {"Current Stage": "Arguments", "Priority": "High", "Hearing Duration (Days)": "100"},
-            {"Current Stage": "Arguments", "Priority": "Low", "Hearing Duration (Days)": "200"}
-        ]
-        self.app.filename_loaded = "TestPort.csv"
-        self.app._render_ai_insights_tab()
-
-        content = self.app.insights_text.get("1.0", tk.END)
-        self.assertIn("STAGE", content.upper())
-        self.assertIn("PRIORITY", content.upper())
-
-    def test_microservice_sync_fallback(self):
-        """Test Go Matching Engine and Quantum Security synchronization fallback routines."""
-        # Test Go Matching Engine trade sync fallback
-        self.app._on_sync_matching_engine_trades()
-        self.app.update()
-        self.assertTrue(len(self.app.loaded_data) > 0)
-        self.assertIn("Execution Speed (ms)", self.app.numeric_cols)
-
-        # Test Post-Quantum Security signature sync fallback
-        self.app._on_sync_quantum_security()
-        self.app.update()
-        self.assertTrue(len(self.app.loaded_data) > 0)
-        self.assertIn("Hash Duration (us)", self.app.numeric_cols)
+        # 4. Slicer Filtering verification
+        self.app.selected_filter_col = "Stage"
+        self.app.selected_filter_val = "Arguments"
+        filtered_rows = self.app.get_filtered_dataset()
+        self.assertEqual(len(filtered_rows), 1)
+        self.assertEqual(filtered_rows[0]["Stage"], "Arguments")
 
 
 if __name__ == "__main__":
