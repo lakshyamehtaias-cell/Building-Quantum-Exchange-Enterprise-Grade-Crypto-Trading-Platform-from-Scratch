@@ -581,7 +581,7 @@
             })
             .then(r => r.json())
             .then(data => {
-                showToast(`Packed `.afterday` successfully (${data.size_bytes} bytes)`);
+                showToast(`Packed \`.afterday\` successfully (${data.size_bytes} bytes)`);
                 alert(`Dashboard packed successfully!\nSaved to: ${data.filepath}\nSize: ${data.size_bytes} bytes\nDigital Signature: Active`);
             });
         }
