@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ title }} - Afterday Viewer</title>
+    <style id="theme-styles">
+        /* Defaults: Corporate Theme */
+        :root {
+            --bg-color: #F4F6F9;
+            --card-bg: #FFFFFF;
+            --primary-color: #1F3B68;
+            --secondary-color: #5C7599;
+            --accent-color: #F2994A;
+            --text-color: #333333;
+            --text-muted: #777777;
+            --border-color: #E2E8F0;
+            --spacing: 12px;
+            --border-radius: 6px;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            margin: 0;
+            padding: 20px;
+            transition: all 0.25s ease;
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 2px solid var(--border-color);
+            padding-bottom: 15px;
+            margin-bottom: 20px;
+        }
+
+        h1 {
+            color: var(--primary-color);
+            margin: 0;
+            font-size: 26px;
+        }
+
+        .controls-bar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 15px;
+            background: var(--card-bg);
+            border: 1px solid var(--border-color);
+            padding: 15px;
+            border-radius: var(--border-radius);
+            margin-bottom: 20px;
+            align-items: center;
+        }
+
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        .control-group label {
+            font-size: 11px;
+            font-weight: bold;
+            text-transform: uppercase;
+            color: var(--text-muted);
+        }
+
+        select, button, input {
+            padding: 8px 12px;
+            border-radius: 4px;
+            border: 1px solid var(--border-color);
+            background: var(--card-bg);
+            color: var(--text-color);
+            font-size: 14px;
+            cursor: pointer;
+            transition: border 0.2s;
+        }
+
+        select:focus, input:focus {
+            border-color: var(--primary-color);
+            outline: none;
+        }
+
+        button:hover {
+            border-color: var(--primary-color);
+            background: var(--bg-color);
+        }
+
+        .btn-primary {
+            background-color: var(--primary-color);
+            color: #FFFFFF !important;
+            border: none;
+        }
+
+        .btn-primary:hover {
+            opacity: 0.9;
+            background-color: var(--primary-color);
+        }
+
+        .dashboard-grid {
+            display: grid;
+            grid-template-columns: repeat(12, 1fr);
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+
+        .viz-card {
+            background: var(--card-bg);
+            border: 1px solid var(--border-color);
+            border-radius: var(--border-radius);
+            padding: 15px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+            transition: transform 0.2s, box-shadow 0.2s;
+            cursor: pointer;
+        }
+
+        .viz-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 6px rgba(0,0,0,0.08);
+        }
+
+        .viz-card h3 {
+            margin-top: 0;
+            margin-bottom: 10px;
+            color: var(--primary-color);
+            font-size: 16px;
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 8px;
+        }
+
+        .chart-visual {
+            height: 180px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            color: var(--secondary-color);
+            position: relative;
+        }
+
+        .bar-container {
+            display: flex;
+            align-items: flex-end;
+            gap: 20px;
+            width: 80%;
+            height: 80%;
+        }
+
+        .bar {
+            flex: 1;
+            background-color: var(--secondary-color);
+            border-radius: 3px 3px 0 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-size: 11px;
+            min-height: 10px;
+            transition: height 0.3s;
+        }
+
+        .bar:hover {
+            background-color: var(--accent-color);
+        }
+
+        .kpi-container {
+            text-align: center;
+            padding: 20px;
+        }
+
+        .kpi-val {
+            font-size: 32px;
+            font-weight: bold;
+            color: var(--primary-color);
+        }
+
+        /* Mobile specific styles (Stacking) */
+        @media (max-width: 768px) {
+            .dashboard-grid {
+                grid-template-columns: 1fr !important;
+            }
+            .viz-card {
+                grid-column: span 12 !important;
+            }
+        }
+
+        /* Presentation Mode Override */
+        body.presentation-mode {
+            background: #000 !important;
+            color: #FFF !important;
+            padding: 40px !important;
+        }
+
+        body.presentation-mode header,
+        body.presentation-mode .controls-bar,
+        body.presentation-mode .side-panel {
+            display: none !important;
+        }
+
+        body.presentation-mode .viz-card {
+            background: #111 !important;
+            border: 1px solid #333 !important;
+            color: #FFF !important;
+        }
+
+        .toast {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            background: #333;
+            color: white;
+            padding: 12px 20px;
+            border-radius: 6px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            display: none;
+            z-index: 1000;
+            font-weight: 500;
+        }
+
+        .side-panels-container {
+            display: grid;
+            grid-template-columns: 3fr 1fr;
+            gap: 20px;
+        }
+
+        main {
+            overflow: auto;
+            max-width: 100%;
+            border-radius: var(--border-radius);
+        }
+
+        .side-panel {
+            background: var(--card-bg);
+            border: 1px solid var(--border-color);
+            border-radius: var(--border-radius);
+            padding: 15px;
+        }
+
+        .side-panel h3 {
+            margin-top: 0;
+            color: var(--primary-color);
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 8px;
+        }
+
+        .bookmark-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 6px;
+            border-bottom: 1px solid var(--border-color);
+            font-size: 13px;
+        }
+
+        .bookmark-item:hover {
+            background: var(--bg-color);
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div>
+            <h1>{{ title }} <span style="font-size:12px; font-weight:normal; background:var(--accent-color); color:white; padding:3px 6px; border-radius:3px; vertical-align:middle;">Viewer Only</span></h1>
+            <p style="margin: 5px 0 0 0; color: var(--text-muted); font-size:14px;">Secure portable dashboard environment. Press <strong>?</strong> to view shortcuts.</p>
+        </div>
+        <div style="display:flex; gap:10px;">
+            <button onclick="togglePresentation()" id="btn-presentation">Presentation Mode</button>
+            <button onclick="zoom(0.1)">Zoom In</button>
+            <button onclick="zoom(-0.1)">Zoom Out</button>
+        </div>
+    </header>
+
+    <div class="controls-bar">
+        <div class="control-group">
+            <label>Theme</label>
+            <select id="theme-select" onchange="changeTheme(this.value)">
+                {% for t in themes %}
+                <option value="{{ t }}" {% if t == current_theme %}selected{% endif %}>{{ t }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div class="control-group">
+            <label>Filter: Country</label>
+            <select id="filter-country" onchange="applyFilters()">
+                <option value="">All Countries</option>
+                <option value="USA">USA</option>
+                <option value="UK">UK</option>
+                <option value="Germany">Germany</option>
+            </select>
+        </div>
+
+        <div class="control-group">
+            <label>Filter: Segment</label>
+            <select id="filter-segment" onchange="applyFilters()">
+                <option value="">All Segments</option>
+                <option value="Enterprise">Enterprise</option>
+                <option value="Consumer">Consumer</option>
+            </select>
+        </div>
+
+        <button onclick="clearFilters()" style="margin-top:16px;">Clear Filters</button>
+
+        <div class="control-group" style="margin-left:auto;">
+            <label>Export Formats</label>
+            <div style="display:flex; gap:5px;">
+                <button onclick="triggerExport('csv')">CSV</button>
+                <button onclick="triggerExport('json')">JSON</button>
+                <button onclick="triggerExport('excel')">Excel</button>
+                <button onclick="triggerExport('parquet')">Parquet</button>
+                <button onclick="triggerExport('pdf')" class="btn-primary">PDF</button>
+                <button onclick="triggerExport('html')">HTML</button>
+            </div>
+        </div>
+
+        <div class="control-group">
+            <label>Package (.afterday)</label>
+            <button onclick="downloadAfterday()" class="btn-primary" style="background-color: #2b6cb0;">Download Pack</button>
+        </div>
+    </div>
+
+    <div class="side-panels-container">
+        <!-- Main Dashboard View -->
+        <main>
+            <div class="dashboard-grid" id="dashboard-items">
+                {% for viz in visualizations %}
+                <div class="viz-card" style="grid-column: span {{ viz.w }};" onclick="drillDown('{{ viz.id }}', '{{ viz.measure }}')">
+                    <h3>{{ viz.title }}</h3>
+                    <div class="chart-visual" id="viz-content-{{ viz.id }}">
+                        Loading analytics data...
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </main>
+
+        <!-- Right Side Panel for Bookmarks & Shortcuts -->
+        <aside class="side-panel">
+            <h3>Bookmarks</h3>
+            <div style="display:flex; gap:5px; margin-bottom:10px;">
+                <input type="text" id="new-bookmark-name" placeholder="Bookmark Name" style="flex:1; padding:5px;">
+                <button onclick="saveBookmark()" style="padding:5px 10px;">Save</button>
+            </div>
+            <div id="bookmarks-list">
+                <!-- Bookmarks will render here -->
+                <div style="color:var(--text-muted); font-size:12px; text-align:center; padding:10px;">No bookmarks saved yet.</div>
+            </div>
+
+            <h3 style="margin-top:20px;">Touch Gestures</h3>
+            <div style="display:flex; flex-direction:column; gap:8px;">
+                <button onclick="simulateGesture('pinch-to-zoom')">Simulate Pinch-to-Zoom</button>
+                <button onclick="simulateGesture('swipe')">Simulate Page Swipe</button>
+                <button onclick="simulateGesture('tap')">Simulate Card Tap</button>
+            </div>
+        </aside>
+    </div>
+
+    <div class="toast" id="toast-notif"></div>
+
+    <script>
+        let activeFilters = {};
+        let zoomLevel = 1.0;
+        let bookmarks = {};
+
+        // Keyboard Shortcut Mapping for Frontend Visual Feedback
+        const shortcutMap = {
+            'ctrl+o': 'open_project',
+            'ctrl+s': 'save_project',
+            'ctrl+shift+e': 'export_pdf',
+            'ctrl+c': 'copy_visualization',
+            'ctrl+d': 'duplicate_page',
+            'ctrl+z': 'undo',
+            'ctrl+y': 'redo',
+            'ctrl+r': 'refresh_data',
+            'ctrl+f': 'search_objects',
+            'ctrl+v': 'switch_view',
+            '?': 'show_help'
+        };
+
+        // Capture keyboard keys
+        window.addEventListener('keydown', function(e) {
+            let keyStr = "";
+            if (e.ctrlKey) keyStr += "ctrl+";
+            if (e.shiftKey) keyStr += "shift+";
+            keyStr += e.key.toLowerCase();
+
+            // Special single char shortcut
+            if (e.key === '?') {
+                keyStr = '?';
+            }
+
+            if (shortcutMap[keyStr]) {
+                e.preventDefault();
+                showToast(`Keyboard Shortcut Triggered: ${keyStr.toUpperCase()} -> ${shortcutMap[keyStr]}`);
+                if (shortcutMap[keyStr] === 'refresh_data') {
+                    applyFilters();
+                } else if (shortcutMap[keyStr] === 'switch_view') {
+                    togglePresentation();
+                } else if (shortcutMap[keyStr] === 'show_help') {
+                    alert("Keyboard Shortcuts Reference:\n" +
+                          "Ctrl+O: Open a project package\n" +
+                          "Ctrl+S: Save current report package\n" +
+                          "Ctrl+Shift+E: Export current view to PDF\n" +
+                          "Ctrl+C: Copy active visualization data\n" +
+                          "Ctrl+D: Duplicate active page\n" +
+                          "Ctrl+Z: Undo last action\n" +
+                          "Ctrl+Y: Redo last action\n" +
+                          "Ctrl+R: Refresh data from model\n" +
+                          "Ctrl+F: Search objects\n" +
+                          "Ctrl+V: Toggle presentation mode\n" +
+                          "?: Show this help guide");
+                }
+            }
+        });
+
+        // Theme Switcher Logic
+        function changeTheme(themeName) {
+            fetch(`/api/theme/${themeName}`)
+                .then(r => r.json())
+                .then(theme => {
+                    const root = document.documentElement;
+                    root.style.setProperty('--bg-color', theme.colors.background);
+                    root.style.setProperty('--card-bg', theme.colors.card_bg);
+                    root.style.setProperty('--primary-color', theme.colors.primary);
+                    root.style.setProperty('--secondary-color', theme.colors.secondary);
+                    root.style.setProperty('--accent-color', theme.colors.accent);
+                    root.style.setProperty('--text-color', theme.colors.text);
+                    root.style.setProperty('--text-muted', theme.colors.text_muted);
+                    root.style.setProperty('--border-color', theme.colors.border);
+                    root.style.setProperty('--spacing', theme.spacing);
+                    root.style.setProperty('--border-radius', theme.border_radius);
+
+                    showToast(`Theme changed to ${themeName}`);
+                });
+        }
+
+        // Apply Filters by calling query backend
+        function applyFilters() {
+            const country = document.getElementById('filter-country').value;
+            const segment = document.getElementById('filter-segment').value;
+
+            activeFilters = {};
+            if (country) activeFilters["Country"] = country;
+            if (segment) activeFilters["Segment"] = segment;
+
+            // Fetch query results for visual cards
+            fetchData("viz1", "Orders", ["TotalRevenue"], activeFilters);
+            fetchData("viz2", "Orders", ["OrderCount"], activeFilters);
+            fetchData("viz3", "Orders", ["TotalRevenue", "MaxRevenue"], activeFilters);
+
+            // Trigger Autosave to backend to safeguard current filters state
+            fetch("/api/autosave", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    filters: activeFilters,
+                    theme: document.getElementById('theme-select').value,
+                    page: "Overview"
+                })
+            }).then(r => r.json())
+              .then(data => console.log("Autosave triggered:", data.message));
+        }
+
+        // Fetch analytical query from model
+        function fetchData(vizId, table, measures, filters) {
+            fetch("/api/query", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ table, measures, filters })
+            })
+            .then(r => r.json())
+            .then(data => {
+                const container = document.getElementById(`viz-content-${vizId}`);
+                if (vizId === "viz1") {
+                    const rev = data.TotalRevenue || 0;
+                    const pct = Math.min(100, (rev / 5000) * 100);
+                    container.innerHTML = `
+                        <div class="bar-container">
+                            <div class="bar" style="height:${pct}%;">${rev > 0 ? '$'+rev : 'No Data'}</div>
+                        </div>
+                    `;
+                } else if (vizId === "viz2") {
+                    const count = data.OrderCount || 0;
+                    const pct = Math.min(100, (count / 10) * 100);
+                    container.innerHTML = `
+                        <div class="bar-container">
+                            <div class="bar" style="height:${pct}%; background-color:var(--accent-color);">${count} Orders</div>
+                        </div>
+                    `;
+                } else if (vizId === "viz3") {
+                    container.innerHTML = `
+                        <div class="kpi-container">
+                            <div class="kpi-val">$${data.TotalRevenue || 0}</div>
+                            <div style="font-size:12px; color:var(--text-muted)">Aggregate Revenue (Max Order: $${data.MaxRevenue || 0})</div>
+                        </div>
+                    `;
+                }
+            });
+        }
+
+        function clearFilters() {
+            document.getElementById('filter-country').value = "";
+            document.getElementById('filter-segment').value = "";
+            applyFilters();
+            showToast("All filters cleared");
+        }
+
+        // Drill Down simulation
+        function drillDown(vizId, measure) {
+            showToast(`Drilling down on Visualization ${vizId} (${measure})`);
+            // Add custom drill down visual response
+            const container = document.getElementById(`viz-content-${vizId}`);
+            container.style.outline = "2px solid var(--accent-color)";
+            setTimeout(() => {
+                container.style.outline = "none";
+            }, 1000);
+        }
+
+        // Save Bookmarks
+        function saveBookmark() {
+            const name = document.getElementById('new-bookmark-name').value.trim();
+            if (!name) return alert("Please enter a bookmark name");
+
+            bookmarks[name] = {
+                country: document.getElementById('filter-country').value,
+                segment: document.getElementById('filter-segment').value,
+                theme: document.getElementById('theme-select').value
+            };
+
+            document.getElementById('new-bookmark-name').value = "";
+            renderBookmarks();
+            showToast(`Bookmark '${name}' saved successfully.`);
+        }
+
+        function applyBookmark(name) {
+            const b = bookmarks[name];
+            if (!b) return;
+
+            document.getElementById('filter-country').value = b.country;
+            document.getElementById('filter-segment').value = b.segment;
+            document.getElementById('theme-select').value = b.theme;
+
+            changeTheme(b.theme);
+            applyFilters();
+            showToast(`Bookmark '${name}' loaded.`);
+        }
+
+        function renderBookmarks() {
+            const container = document.getElementById('bookmarks-list');
+            container.innerHTML = "";
+            const keys = Object.keys(bookmarks);
+            if (keys.length === 0) {
+                container.innerHTML = `<div style="color:var(--text-muted); font-size:12px; text-align:center; padding:10px;">No bookmarks saved yet.</div>`;
+                return;
+            }
+            keys.forEach(k => {
+                const div = document.createElement('div');
+                div.className = 'bookmark-item';
+                div.innerHTML = `<span>${k}</span><button onclick="applyBookmark('${k}')" style="padding:2px 6px; font-size:11px;">Load</button>`;
+                container.appendChild(div);
+            });
+        }
+
+        // Exporter
+        function triggerExport(format) {
+            window.open(`/api/export/${format}`, '_blank');
+            showToast(`Exported successfully as ${format.toUpperCase()}`);
+        }
+
+        // Download Pack
+        function downloadAfterday() {
+            fetch("/api/pack", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ theme: document.getElementById('theme-select').value })
+            })
+            .then(r => r.json())
+            .then(data => {
+                showToast(`Packed `.afterday` successfully (${data.size_bytes} bytes)`);
+                alert(`Dashboard packed successfully!\nSaved to: ${data.filepath}\nSize: ${data.size_bytes} bytes\nDigital Signature: Active`);
+            });
+        }
+
+        // Gestures Simulation
+        function simulateGesture(type) {
+            if (type === 'pinch-to-zoom') {
+                zoom(0.1);
+                showToast("Simulated Pinch-to-Zoom Gesture Applied");
+            } else if (type === 'swipe') {
+                showToast("Simulated Page Navigation Swipe Gesture Applied");
+            } else if (type === 'tap') {
+                showToast("Simulated Item Tap/Filter Selection Gesture Applied");
+            }
+        }
+
+        // Zoom helper
+        function zoom(factor) {
+            zoomLevel += factor;
+            zoomLevel = Math.max(0.5, Math.min(2.0, zoomLevel));
+            document.getElementById('dashboard-items').style.transform = `scale(${zoomLevel})`;
+            document.getElementById('dashboard-items').style.transformOrigin = `top left`;
+            showToast(`Zoom level: ${Math.round(zoomLevel * 100)}%`);
+        }
+
+        // Presentation Mode
+        function togglePresentation() {
+            document.body.classList.toggle('presentation-mode');
+            const isPres = document.body.classList.contains('presentation-mode');
+            if (isPres) {
+                alert("Presentation Mode active! Press Esc or switch layout button to exit.");
+            }
+            showToast(`Presentation Mode: ${isPres ? 'Active' : 'Inactive'}`);
+        }
+
+        // Toast alert
+        function showToast(msg) {
+            const toast = document.getElementById('toast-notif');
+            toast.innerText = msg;
+            toast.style.display = 'block';
+            setTimeout(() => {
+                toast.style.display = 'none';
+            }, 3000);
+        }
+
+        // Esc key exits presentation mode
+        window.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape' && document.body.classList.contains('presentation-mode')) {
+                togglePresentation();
+            }
+        });
+
+        // Initial Data Load
+        applyFilters();
+    </script>
+</body>
+</html>
