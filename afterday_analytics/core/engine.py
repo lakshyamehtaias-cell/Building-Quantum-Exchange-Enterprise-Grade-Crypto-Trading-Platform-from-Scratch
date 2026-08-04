@@ -217,6 +217,7 @@ class AnalyticalModel:
                     results[m_name] = meas.evaluate(meas_table, None)
 
         results["row_count"] = len(row_indices_list) if row_indices_list is not None else len(table.rows)
+        results["row_indices"] = row_indices_list
         return results
 
     def simulate_massive_dataset(self, num_rows: int = 10_000_000, num_tables: int = 100):

@@ -175,6 +175,24 @@ class AfterdayBIWindow(QMainWindow):
         self.ribbon = RibbonBar(self)
         main_layout.addWidget(self.ribbon)
 
+        # 1b. DAX Formula Bar (mimicking Power BI formula input editor)
+        formula_widget = QWidget(self)
+        formula_layout = QHBoxLayout(formula_widget)
+        formula_layout.setContentsMargins(10, 5, 10, 5)
+        formula_layout.setSpacing(10)
+
+        fx_label = QLabel("fx")
+        font = fx_label.font()
+        font.setBold(True)
+        font.setItalic(True)
+        fx_label.setFont(font)
+        formula_layout.addWidget(fx_label)
+
+        self.formula_bar = QLineEdit()
+        self.formula_bar.setPlaceholderText("Enter DAX expression (e.g. Sales_YTD = CALCULATE(SUM(Orders[Revenue]), FILTER(ALL(Customers), Country = \"USA\"))) or LOD...")
+        formula_layout.addWidget(self.formula_bar)
+        main_layout.addWidget(formula_widget)
+
         # Master Horizontal Splitter
         h_splitter = QSplitter(Qt.Horizontal)
         main_layout.addWidget(h_splitter)

@@ -71,3 +71,38 @@ class SecurityManager:
         aesgcm = AESGCM(self.storage_key)
         decrypted_bytes = aesgcm.decrypt(nonce, ciphertext, None)
         return json.loads(decrypted_bytes.decode())
+
+
+class RowLevelSecurityManager:
+    """
+    Implements Power BI and Tableau Row-Level Security (RLS).
+    Filters data based on user identity and dynamically registered security expressions.
+    """
+    def __init__(self):
+        # Username/Email -> RLS filter dictionary
+        # e.g., "us_manager@company.com" -> {"Country": "USA"}
+        self.rules: Dict[str, Dict[str, Any]] = {
+            "us_manager@company.com": {"Country": "USA"},
+            "uk_manager@company.com": {"Country": "UK"},
+        }
+
+    def user_principal_name(self, username: str) -> str:
+        """Simulates DAX USERPRINCIPALNAME() function."""
+        if "@" in username:
+            return username
+        return f"{username}@company.com"
+
+    def apply_rls_filters(self, username: str, table_name: str, active_filters: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Dynamically injects RLS filters based on user principal name
+        to restrict row access to only permitted organizational sectors.
+        """
+        upn = self.user_principal_name(username)
+        rule = self.rules.get(upn, {})
+
+        merged_filters = active_filters.copy()
+        for col, val in rule.items():
+            # If the user has an RLS rule on this column, enforce it
+            merged_filters[col] = val
+
+        return merged_filters
