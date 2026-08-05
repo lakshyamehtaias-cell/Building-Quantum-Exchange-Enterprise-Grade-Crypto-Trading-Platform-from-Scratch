@@ -1,0 +1,6 @@
+{
+  "history": "{\"Sales\": [{\"op\": \"source\", \"name\": \"Source (Sales)\"}, {\"op\": \"sort_rows\", \"name\": \"Sort Value Desc\", \"params\": {\"column\": \"Value\", \"ascending\": false}}]}",
+  "raw": {
+    "Sales": "ID,Value\n2,10\n1,50\n3,20\n"
+  }
+}
