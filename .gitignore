@@ -4,3 +4,4 @@ __pycache__/
 *.pyd
 .pytest_cache/
 matching-engine/matching-engine-bin
+afterday_backups/
