@@ -173,10 +173,28 @@ class DashboardApp(tk.Tk):
             print(e)
 
     def _on_save_project(self):
-        """Temporary placeholder for saving a project."""
-        messagebox.showinfo(
-            "Afterday Analytics", "Save Project feature is under development."
+        from managers.dashboard_serializer import AfterdaySerializer
+        file_path = filedialog.asksaveasfilename(
+            defaultextension=".afterday",
+            filetypes=[("Afterday Package", "*.afterday")]
         )
+        if not file_path:
+            return
+        try:
+            payload = AfterdaySerializer.serialize_project(
+                project_name=self.filename_loaded or "Untitled Project",
+                worksheets=self.worksheet_manager.worksheets,
+                dashboards=self.dashboard_manager.dashboards,
+                data_sources=[self.full_file_path] if self.full_file_path else [],
+                stories=self.stories,
+                themes={"current_theme_name": self.current_theme_name},
+                bookmarks=self.bookmark_manager.bookmarks if hasattr(self.bookmark_manager, "bookmarks") else {},
+                ai_metadata={}
+            )
+            AfterdaySerializer.save_afterday_file(file_path, payload)
+            messagebox.showinfo("Save Project", f"Project successfully saved to {os.path.basename(file_path)}!")
+        except Exception as e:
+            messagebox.showerror("Save Project", f"Could not save project:\n{e}")
 
     def __init__(self):
         super().__init__()
@@ -2100,7 +2118,49 @@ class DashboardApp(tk.Tk):
         self._generic_placeholder(action_name)
 
     def _on_open_project(self):
-        self._generic_placeholder("Open Project")
+        from managers.dashboard_serializer import AfterdaySerializer
+        from managers.dashboard_model import DashboardModel
+        from managers.worksheet_manager import WorksheetModel
+        file_path = filedialog.askopenfilename(
+            filetypes=[("Afterday Package", "*.afterday")]
+        )
+        if not file_path:
+            return
+        try:
+            payload = AfterdaySerializer.load_afterday_file(file_path)
+            # Restore worksheets
+            self.worksheet_manager.worksheets.clear()
+            self.worksheet_manager.order.clear()
+            for ws_id, ws_dict in payload.get("worksheets", {}).items():
+                ws = WorksheetModel.from_dict(ws_dict)
+                self.worksheet_manager.worksheets[ws_id] = ws
+                self.worksheet_manager.order.append(ws_id)
+            if self.worksheet_manager.order:
+                self.worksheet_manager.active_worksheet_id = self.worksheet_manager.order[0]
+
+            # Restore dashboards
+            self.dashboard_manager.dashboards.clear()
+            for db_id, db_dict in payload.get("dashboards", {}).items():
+                db = DashboardModel.from_dict(db_dict)
+                self.dashboard_manager.dashboards[db_id] = db
+            if self.dashboard_manager.dashboards:
+                self.dashboard_manager.active_dashboard_id = list(self.dashboard_manager.dashboards.keys())[0]
+
+            self.stories = payload.get("stories", {})
+            self.current_theme_name = payload.get("themes", {}).get("current_theme_name", "Classic Blue")
+            self._update_palette_combo()
+
+            # Restore data source path if any
+            ds_list = payload.get("data_sources", [])
+            if ds_list and os.path.exists(ds_list[0]):
+                self._load_file_path(ds_list[0])
+            else:
+                self._rebuild_sheet_tabs()
+                self._render_canvas_graphics()
+
+            messagebox.showinfo("Open Project", f"Project successfully loaded from {os.path.basename(file_path)}!")
+        except Exception as e:
+            messagebox.showerror("Open Project", f"Could not load project:\n{e}")
 
     def _on_export_afterday(self):
         self._generic_placeholder("Export .afterday Package")
@@ -2112,7 +2172,27 @@ class DashboardApp(tk.Tk):
         self._generic_placeholder("Export PowerPoint")
 
     def _on_export_data_csv(self):
-        self._generic_placeholder("Export Data CSV")
+        if not self.loaded_data:
+            messagebox.showwarning("Export CSV", "No data loaded to export.")
+            return
+
+        file_path = filedialog.asksaveasfilename(
+            defaultextension=".csv",
+            filetypes=[("CSV Files", "*.csv")]
+        )
+        if not file_path:
+            return
+
+        try:
+            with open(file_path, 'w', newline='', encoding='utf-8') as f:
+                writer = csv.DictWriter(f, fieldnames=self.all_columns)
+                writer.writeheader()
+                for row in self.loaded_data:
+                    # Write row ensuring only fields in self.all_columns are written
+                    writer.writerow({col: row.get(col, '') for col in self.all_columns})
+            messagebox.showinfo("Export CSV", f"Successfully exported data to {os.path.basename(file_path)}!")
+        except Exception as e:
+            messagebox.showerror("Export CSV", f"Could not export data:\n{e}")
 
     def _on_export_pdf_pages(self):
         self._generic_placeholder("Export PDF Pages")
@@ -2135,7 +2215,57 @@ class DashboardApp(tk.Tk):
         )
 
     def _on_data_profiling(self):
-        self._generic_placeholder("Data Profiling")
+        if not self.loaded_data:
+            messagebox.showwarning("Data Profiling", "Please load a dataset first.")
+            return
+
+        report = []
+        report.append("📋 DATA PROFILING REPORT")
+        report.append("=" * 60)
+        report.append(f"Dataset Name: {self.filename_loaded}")
+        report.append(f"Total Rows: {len(self.loaded_data):,}")
+        report.append(f"Total Columns: {len(self.all_columns)}")
+        report.append("-" * 60)
+
+        for col in self.all_columns:
+            col_type = "Numeric" if col in self.numeric_cols else "Categorical"
+            vals = [r.get(col) for r in self.loaded_data if r.get(col) is not None and str(r.get(col)).strip() != ""]
+            non_null_cnt = len(vals)
+            distinct_cnt = len(set(str(v).strip() for v in vals))
+
+            report.append(f"Field: {col}")
+            report.append(f"  • Type: {col_type}")
+            report.append(f"  • Non-Null Count: {non_null_cnt:,} ({ (non_null_cnt / len(self.loaded_data) * 100):.1f}%)")
+            report.append(f"  • Unique Values: {distinct_cnt:,}")
+
+            if col_type == "Numeric" and vals:
+                try:
+                    num_vals = []
+                    for v in vals:
+                        try:
+                            num_vals.append(float(str(v).replace(",", "").replace("$", "").strip()))
+                        except ValueError:
+                            pass
+                    if num_vals:
+                        report.append(f"  • Min: {min(num_vals):,}")
+                        report.append(f"  • Max: {max(num_vals):,}")
+                        report.append(f"  • Mean: {(sum(num_vals) / len(num_vals)):,.2f}")
+                except Exception:
+                    pass
+            report.append("")
+
+        dlg = Toplevel(self)
+        dlg.title("📋 Data Profiling")
+        dlg.geometry("560x500")
+        dlg.configure(bg=PANEL_BG)
+
+        Label(dlg, text="📋 Enterprise Data Profiler", font=("Segoe UI", 12, "bold"), bg=PANEL_BG, fg=ACCENT).pack(anchor="w", padx=20, pady=15)
+        txt = Text(dlg, font=("Consolas", 10), bg=CHIP_BG, fg=TEXT, bd=0, padx=10, pady=10)
+        txt.pack(fill="both", expand=True, padx=20, pady=5)
+        txt.insert("1.0", "\n".join(report))
+        txt.config(state="disabled")
+
+        Button(dlg, text="Dismiss", font=FONT_BOLD, bg=ACCENT, fg="white", bd=0, padx=16, pady=6, cursor="hand2", command=dlg.destroy).pack(pady=10)
 
     def _on_manage_hierarchies(self):
         self._generic_placeholder("Manage Hierarchies")
@@ -2188,10 +2318,102 @@ class DashboardApp(tk.Tk):
         self._generic_placeholder("Key Influencers")
 
     def _on_explain_data(self):
-        self._generic_placeholder("Explain Data")
+        if not self.loaded_data:
+            messagebox.showwarning("Explain Data", "Please load a dataset first.")
+            return
+        if not self.selected_x_fields or not self.selected_y_fields:
+            messagebox.showwarning("Explain Data", "Please assign both X and Y axis fields to analyze.")
+            return
+
+        x_col = self.selected_x_fields[0]
+        y_col = self.selected_y_fields[0]
+
+        # Get top value
+        from engines.explanation import ExplainDataEngine
+        rows = self._get_effective_rows()
+        if not rows:
+            return
+        # Calculate some default top category from current data
+        groups = {}
+        for r in rows:
+            x_val = str(r.get(x_col, "Unknown")).strip()
+            try:
+                y_val = float(str(r.get(y_col, 0)).replace(",", "").replace("$", "").strip())
+            except (ValueError, TypeError):
+                y_val = 0
+            groups[x_val] = groups.get(x_val, 0) + y_val
+        sorted_g = sorted(groups.items(), key=lambda x: x[1], reverse=True)
+        if not sorted_g:
+            return
+        top_cat = sorted_g[0][0]
+
+        engine = ExplainDataEngine(self.loaded_data)
+        explanation = engine.explain_point(x_col, y_col, top_cat)
+
+        # Update sidebar text if it exists
+        if hasattr(self, "explanation_text"):
+            self.explanation_text.config(state="normal")
+            self.explanation_text.delete("1.0", tk.END)
+            self.explanation_text.insert(tk.END, explanation)
+            self.explanation_text.config(state="disabled")
+            self._expand_section("ai_insights")
+
+        # Also display in nice custom pop-up dialog
+        dlg = Toplevel(self)
+        dlg.title("🔍 AI Explain Data")
+        dlg.geometry("540x460")
+        dlg.configure(bg=PANEL_BG)
+
+        Label(dlg, text=f"🔍 AI-Powered Data Explanation", font=("Segoe UI", 12, "bold"), bg=PANEL_BG, fg=ACCENT).pack(anchor="w", padx=20, pady=15)
+        txt = Text(dlg, font=FONT_NORMAL, bg=CHIP_BG, fg=TEXT, bd=0, padx=10, pady=10, wrap="word")
+        txt.pack(fill="both", expand=True, padx=20, pady=5)
+        txt.insert("1.0", explanation)
+        txt.config(state="disabled")
+
+        Button(dlg, text="Dismiss", font=FONT_BOLD, bg=ACCENT, fg="white", bd=0, padx=16, pady=6, cursor="hand2", command=dlg.destroy).pack(pady=10)
 
     def _on_smart_narrative(self):
-        self._generic_placeholder("Smart Narrative")
+        if not self.loaded_data:
+            messagebox.showwarning("Smart Narrative", "Please load a dataset first.")
+            return
+        if not self.selected_x_fields or not self.selected_y_fields:
+            messagebox.showwarning("Smart Narrative", "Please assign both X and Y axis fields.")
+            return
+
+        x_col = self.selected_x_fields[0]
+        y_col = self.selected_y_fields[0]
+
+        from engines.narrative import SmartNarrativeGenerator
+        rows = self._get_effective_rows()
+        if not rows:
+            return
+
+        groups = {}
+        for r in rows:
+            x_val = str(r.get(x_col, "Unknown")).strip()
+            try:
+                y_val = float(str(r.get(y_col, 0)).replace(",", "").replace("$", "").strip())
+            except (ValueError, TypeError):
+                y_val = 0
+            groups[x_val] = groups.get(x_val, 0) + y_val
+        sorted_g = sorted(groups.items(), key=lambda x: x[1], reverse=True)[:self.top_n]
+
+        generator = SmartNarrativeGenerator(self.loaded_data)
+        narrative = generator.generate(x_col, y_col, sorted_g)
+
+        # Display in pop-up dialog
+        dlg = Toplevel(self)
+        dlg.title("📝 Smart Narrative Summary")
+        dlg.geometry("540x460")
+        dlg.configure(bg=PANEL_BG)
+
+        Label(dlg, text="📝 Smart Narrative Analytics", font=("Segoe UI", 12, "bold"), bg=PANEL_BG, fg=ACCENT).pack(anchor="w", padx=20, pady=15)
+        txt = Text(dlg, font=FONT_NORMAL, bg=CHIP_BG, fg=TEXT, bd=0, padx=10, pady=10, wrap="word")
+        txt.pack(fill="both", expand=True, padx=20, pady=5)
+        txt.insert("1.0", narrative)
+        txt.config(state="disabled")
+
+        Button(dlg, text="Dismiss", font=FONT_BOLD, bg=ACCENT, fg="white", bd=0, padx=16, pady=6, cursor="hand2", command=dlg.destroy).pack(pady=10)
 
     def _on_manage_bookmarks(self):
         self._generic_placeholder("Manage Bookmarks")
@@ -2231,7 +2453,23 @@ class DashboardApp(tk.Tk):
         self._generic_placeholder("Sync Slicers")
 
     def _on_performance_analyzer(self):
-        self._generic_placeholder("Performance Analyzer")
+        if not hasattr(self, "performance_analyzer") or not self.performance_analyzer:
+            return
+
+        report = self.performance_analyzer.get_report()
+
+        dlg = Toplevel(self)
+        dlg.title("⚡ Performance Analyzer")
+        dlg.geometry("540x400")
+        dlg.configure(bg=PANEL_BG)
+
+        Label(dlg, text="⚡ Performance Analysis", font=("Segoe UI", 12, "bold"), bg=PANEL_BG, fg=ACCENT).pack(anchor="w", padx=20, pady=15)
+        txt = Text(dlg, font=("Consolas", 10), bg=CHIP_BG, fg=TEXT, bd=0, padx=10, pady=10)
+        txt.pack(fill="both", expand=True, padx=20, pady=5)
+        txt.insert("1.0", report)
+        txt.config(state="disabled")
+
+        Button(dlg, text="Dismiss", font=FONT_BOLD, bg=ACCENT, fg="white", bd=0, padx=16, pady=6, cursor="hand2", command=dlg.destroy).pack(pady=10)
 
     def _on_report_tooltips(self):
         self._generic_placeholder("Report Tooltips")
@@ -2727,6 +2965,16 @@ class DashboardApp(tk.Tk):
 
     def _render_canvas_graphics(self, event=None):
         """Render the chart on canvas."""
+        import time
+        start_t = time.perf_counter()
+
+        def record_perf():
+            if hasattr(self, "performance_analyzer") and self.performance_analyzer:
+                dur = (time.perf_counter() - start_t) * 1000
+                self.performance_analyzer.record_render_time(dur)
+                if self.loaded_data:
+                    self.performance_analyzer.record_data_load(0, len(self.loaded_data), len(self.all_columns))
+
         if hasattr(self, "dashboard_canvas"):
             if self.dashboard_mode:
                 self.canvas.pack_forget()
@@ -2734,6 +2982,7 @@ class DashboardApp(tk.Tk):
                 active_db = self.dashboard_manager.get_active_dashboard()
                 if active_db:
                     self.dashboard_canvas.set_dashboard_model(active_db)
+                record_perf()
                 return
             else:
                 self.dashboard_canvas.pack_forget()
@@ -2880,6 +3129,8 @@ class DashboardApp(tk.Tk):
                 font=("Segoe UI", 11, "bold"),
                 fill=TEXT,
             )
+
+        record_perf()
 
     def _render_empty_state_invitation(self):
         """Render empty state invitation."""
