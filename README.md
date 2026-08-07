@@ -1,60 +1,83 @@
-# Quantum Exchange: Enterprise-Grade Crypto Trading Platform
+# Afterday BI - Enterprise Business Intelligence Platform
 
-Quantum Exchange is an ultra-low-latency, enterprise-grade crypto trading platform that integrates a high-performance matching engine written in Go with post-quantum cryptographically secured quantitative services written in Python.
+Welcome to **Afterday BI**, a production-ready, highly extensible and modern Business Intelligence (BI) and analytics platform written completely in Python.
 
-## Architecture
-
-The platform consists of two main microservices:
-
-1. **Go Matching Engine (`matching-engine`)**:
-   - A high-throughput, low-latency, price-time priority limit order book.
-   - Built with Go for superior memory safety, concurrency model, and execution speed.
-   - Exposes clean JSON APIs to place orders (BUY/SELL, LIMIT), view current order book status, and check processed trades.
-
-2. **Python Quantum Security Service (`quantum-security`)**:
-   - Implements simulation of next-generation Post-Quantum Cryptography (PQC) standards (lattice-based digital signatures).
-   - Validates, signs, and secures high-value trading transactions.
-   - Exposes a robust JSON API for cryptographic operations, portfolio simulation, and trade safety verification.
+It features a high-fidelity visual workstation comparable to Microsoft Power BI, Tableau, Qlik, and Looker, complete with a companion lightweight viewer application, **Afterday Viewer**.
 
 ---
 
-## Technical Specifications
+## Technical Architecture (Clean Architecture)
 
-### Go Matching Engine
-- **Language**: Go (Golang)
-- **Features**:
-  - Double-linked list / sliced order book priority queue.
-  - O(1) matching complexity on perfect matches.
-  - Native atomic concurrent operations.
-  - HTTP REST endpoints for real-time trade execution.
+The project structure is organized according to clean, modular separation of concerns to support infinite expansion:
 
-### Python Quantum Security Service
-- **Language**: Python 3
-- **Framework**: Flask/FastAPI
-- **Features**:
-  - Lattice-based security key pair generation simulation (Kyber/Dilithium equivalents).
-  - PQC signature creation and verification for platform trades.
-  - Unit tests via Python `unittest`.
+```text
+afterday_bi/
+├── ai/                 # Local LLM Copilot & Anomaly, Forecasting Machine Learning Engines
+├── core/               # Cryptographic .afterday Packager, Document state manager, Undo/Redo commands
+├── data/               # DuckDB & SQLite database connection drivers and API streamers
+├── formula_engine/     # Advanced Lexer and Parser evaluator for DAX-like expressions
+├── query_engine/       # Power Query-like applied steps and advanced SQL analysis engine
+├── ui/                 # Interactive widgets, styling, ribbon bar, node graphs, and visualization
+├── tests/              # Full headless unit & integration test coverage
+├── main.py             # Active entry point for desktop editing designer workspace
+└── viewer.py           # Dedicated entry point for read-only consumption mode
+```
 
 ---
 
-## Setup & Running Instructions
+## Features Showcase
 
-### Prerequisites
-- Go 1.18+
-- Python 3.8+
+1. **Modern Premium Theme UI**
+   - Ribbon layout with all 15 operational tabs.
+   - Fully dockable panels (Fields lists, AI helper chat context, properties inspector).
+   - High Contrast, Dark, and Light mode stylesheets.
 
-### 1. Run Go Matching Engine
+2. **Proprietary Secured File Package (`.afterday`)**
+   - High-performance, compressed zip container.
+   - Fully encrypted using industry-standard **AES-256-CFB**.
+   - Digitally signed with **HMAC-SHA256** to prevent tampering or corruption during offline transfers.
+
+3. **Power Query Transformer & Profiler**
+   - Applied steps design (split, merge, replace, group-by, fuzzy match with SequenceMatcher).
+   - Complete column quality distribution metrics, distinct counts, and missing value checks.
+
+4. **Interactive Graph Modeler**
+   - Visual drag & drop diagram interface (`QGraphicsView` based).
+   - Star and Snowflake schema relationships representation with dynamic connecting links.
+
+5. **Advanced Formula Engine (DAX-like)**
+   - Custom parser evaluating aggregates (SUM, MIN, COUNT), local variable declarations (`VAR/RETURN`), divide and conditional logical expressions.
+
+6. **Local LLM & ML Analytics**
+   - Smart AI Copilot offering trend explanations, KPI proposals, and natural language query generation.
+   - Statistical anomaly detection and trend forecasting via linear extrapolation.
+
+---
+
+## Installation & Setup
+
+Ensure you are running Python 3.12+ and have the required packages installed:
+
 ```bash
-cd matching-engine
-go run main.go
+pip install PySide6 pandas polars pyarrow duckdb matplotlib plotly cryptography openpyxl pytest
 ```
-The Go server will start on port `8080`.
 
-### 2. Run Python Quantum Security Service
+### Running the Designer Workspace (Afterday BI)
 ```bash
-cd quantum-security
-pip install -r requirements.txt
-python3 app.py
+python3 afterday_bi/main.py
 ```
-The Python server will start on port `5000`.
+
+### Running the Companion Client (Afterday Viewer)
+```bash
+python3 afterday_bi/viewer.py
+```
+
+---
+
+## Running the Automated Headless Test Suite
+
+Verify all aspects of core math, data transformations, security signatures, AI generation, and UI widgets through headless test runs:
+
+```bash
+python3 -m pytest afterday_bi/tests/
+```
